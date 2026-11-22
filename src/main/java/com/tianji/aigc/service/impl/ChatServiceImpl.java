@@ -2,32 +2,32 @@ package com.tianji.aigc.service.impl;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.date.DateUtil;
-import cn.hutool.core.map.MapUtil;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.StrUtil;
 import com.tianji.aigc.config.ToolResultHolder;
 import com.tianji.aigc.constants.Constant;
 import com.tianji.aigc.enums.ChatEventTypeEnum;
 import com.tianji.aigc.service.ChatService;
+import com.tianji.aigc.service.ChatSessionService;
 import com.tianji.aigc.vo.ChatEventVO;
 import com.tianji.common.utils.UserContext;
 import com.tianji.config.SystemPromptConfig;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import lombok.var;
 import org.redisson.api.RBucket;
 import org.redisson.api.RedissonClient;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.AbstractChatMemoryAdvisor;
-import org.springframework.ai.chat.client.advisor.QuestionAnswerAdvisor;
+import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -35,23 +35,27 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
-public class ChatServiceeImpl implements ChatService {
+public class ChatServiceImpl implements ChatService {
 
     private final ChatClient chatClient;
     private final SystemPromptConfig systemPromptConfig;
     private final RedissonClient redissonClient;
     private final ChatMemory chatMemory;
     /**
-     * 向量存储（RAG 增强用）。
-     * 未引入 VectorStore 实现（如 Redis Vector Store + Jedis）时为 null，
-     * 此时跳过 RAG Advisor，聊天功能不受影响。
+     * 向量存储（RAG 增强用）。用 ObjectProvider 延迟获取：
+     * 未引入 VectorStore 实现时为 available=false，跳过 RAG Advisor，聊天功能不受影响。
      */
-    private final VectorStore vectorStore;
+    private final ObjectProvider<VectorStore> vectorStoreProvider;
+
     /**
-     * 是否启用 RAG 增强（向量存储可用时为 true）
+     * RAG Advisor，惰性创建。首次聊天时才获取 VectorStore（@Lazy Bean），
+     * 避免启动时因向量库连接问题拖垮整个服务；获取失败则禁用 RAG。
+     * volatile + 双重检查保证并发安全。
      */
-    private final boolean ragEnabled;
+    private volatile Advisor qaAdvisor;
+
+    private static final Object QA_ADVISOR_LOCK = new Object();
+
     /**
      * Redis key 前缀：大模型生成状态
      * 完整 key 形如：aigc:generate:status:{sessionId}
@@ -63,6 +67,54 @@ public class ChatServiceeImpl implements ChatService {
     private static final long GENERATE_STATUS_EXPIRE = 10;
     private static final TimeUnit GENERATE_STATUS_EXPIRE_UNIT = TimeUnit.MINUTES;
 
+    private final ChatSessionService chatSessionService;
+
+    /**
+     * 构造器：只做依赖注入，不触发 VectorStore（@Lazy）的创建。
+     */
+    @Autowired
+    public ChatServiceImpl(ChatClient chatClient, SystemPromptConfig systemPromptConfig,
+                           RedissonClient redissonClient, ChatMemory chatMemory,
+                           ObjectProvider<VectorStore> vectorStoreProvider, ChatSessionService chatSessionService) {
+        this.chatClient = chatClient;
+        this.systemPromptConfig = systemPromptConfig;
+        this.redissonClient = redissonClient;
+        this.chatMemory = chatMemory;
+        this.vectorStoreProvider = vectorStoreProvider;
+        this.chatSessionService = chatSessionService;
+    }
+
+    /**
+     * 惰性获取 RAG Advisor：首次聊天时才尝试连接向量库，失败则永久禁用 RAG，不影响聊天。
+     */
+    private Advisor getQaAdvisor() {
+        if (qaAdvisor == null) {
+            synchronized (QA_ADVISOR_LOCK) {
+                if (qaAdvisor == null) {
+                    try {
+                        VectorStore vectorStore = vectorStoreProvider.getIfAvailable();
+                        if (vectorStore != null) {
+                            qaAdvisor = QuestionAnswerAdvisor.builder(vectorStore)
+                                    .searchRequest(SearchRequest.builder()
+                                            .similarityThreshold(0.6d)
+                                            .topK(6)
+                                            .build())
+                                    .build();
+                            log.info("RAG 增强已启用：QuestionAnswerAdvisor(threshold=0.6, topK=6)");
+                        } else {
+                            qaAdvisor = null;
+                            log.warn("未检测到 VectorStore，RAG 增强已跳过，聊天功能正常可用");
+                        }
+                    } catch (Exception e) {
+                        qaAdvisor = null;
+                        log.warn("初始化 RAG Advisor 失败，已跳过 RAG 增强：{}", e.getMessage());
+                    }
+                }
+            }
+        }
+        return qaAdvisor;
+    }
+
     /**
      * 获取某个会话的生成状态 bucket
      */
@@ -70,41 +122,44 @@ public class ChatServiceeImpl implements ChatService {
         return redissonClient.getBucket(GENERATE_STATUS_KEY_PREFIX + sessionId);
     }
 
-    // 生成请求id
-    String requestId = IdUtil.fastSimpleUUID();
-    // 获取用户id
-    Long userId = UserContext.getUser();
-
     // 输出结束的标记
     private static final ChatEventVO STOP_EVENT = ChatEventVO.builder().eventType(ChatEventTypeEnum.STOP.getValue()).build();
-
-    // 创建RAG增强
-    Advisor qaAdvisor = QuestionAnswerAdvisor.builder(this.vectorStore)
-            .searchRequest(SearchRequest.builder()
-                    .similarityThreshold(0.6d)
-                    .topK(6)
-                    .build())
-            .build();
 
     @Override
     public Flux<ChatEventVO> chat(String question, String sessionId) {
         // 获取对话id
         var conversationId = ChatService.getConversationId(sessionId);
+        // 每次请求独立生成 requestId，避免并发请求共享导致工具结果串数据
+        String requestId = IdUtil.fastSimpleUUID();
+        // 每次请求从当前上下文取 userId，避免 Bean 创建时取到 null
+        Long userId = UserContext.getUser();
         // 大模型输出内容的缓存器，用于在输出中断后的数据存储
         var outputBuilder = new StringBuilder();
         // 保证中断场景下（取消 / 异常）助手消息只补写一次
         var historySaved = new AtomicBoolean(false);
+
+        // 异步更新会话信息
+        this.chatSessionService.update(sessionId, question, userId);
+
+        // 工具上下文：Map.of 不允许 null，userId 缺失时降级为 0L
+        Map<String, Object> toolContext = new HashMap<>();
+        toolContext.put(Constant.REQUEST_ID, requestId);
+        toolContext.put(Constant.USER_ID, userId == null ? 0L : userId);
 
         return this.chatClient.prompt()
                 .system(promptSystem -> promptSystem
                         .text(this.systemPromptConfig.getChatSystemMessage().get()) // 设置系统提示语
                         .param("now", DateUtil.now()) // 设置当前时间的参数
                 )
-                .advisors(advisor -> advisor
-                        // 设置RAG增强
-                        .advisors(qaAdvisor)
-                        .param(ChatMemory.CONVERSATION_ID, conversationId))
-                .toolContext(Map.of(Constant.REQUEST_ID, requestId, Constant.USER_ID, userId)) //通过工具上下文传递参数
+                .advisors(advisor -> {
+                    // 惰性挂载 RAG Advisor：向量库可用时才加，失败则只走普通聊天
+                    Advisor rag = getQaAdvisor();
+                    if (rag != null) {
+                        advisor.advisors(rag);
+                    }
+                    advisor.param(ChatMemory.CONVERSATION_ID, conversationId);
+                })
+                .toolContext(toolContext) //通过工具上下文传递参数
                 .user(question)
                 .stream()
                 .chatResponse()
@@ -135,7 +190,7 @@ public class ChatServiceeImpl implements ChatService {
                 })
                 .map(chatResponse -> {
                     // 对于响应结果进行处理，如果是最后一条数据，就把此次消息id放到内存中
-                    // 主要用于存储消息数据到 redis中，可以根据消息di获取的请求id，再通过请求id就可以获取到参数列表了
+                    // 主要用于存储消息数据到 redis中，可以根据消息id获取的请求id，再通过请求id就可以获取到参数列表了
                     // 从而解决，在历史聊天记录中没有外参数的问题
                     var finishReason = chatResponse.getResult().getMetadata().getFinishReason();
                     if (StrUtil.equals(Constant.STOP, finishReason)) {

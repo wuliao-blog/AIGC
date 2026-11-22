@@ -348,3 +348,46 @@
 3. 本地编译通过后再推一次修复版。
 
 ---
+
+## 2026-11-22（RAG 修复落地 + 会话列表功能）
+
+> 推送于 2026-11-22。承接 11-21 的代码分析，修复 RAG 全部编译/启动问题，并新增历史会话列表接口。
+
+---
+
+### 一、RAG 修复（上批"待修复清单"全部落地）
+
+**版本统一（关键根因修复）**
+- 前置条件（本地父工程 `F:/yangsheng/poject/heima-new-tjxt/pom.xml`，不在本仓库）：`spring-ai.version` 从 `1.0.0-M6` 改为 `1.0.0`。
+- 原因：`spring-ai-alibaba-starter-dashscope:1.0.0.2` 写死依赖 Spring AI 正式版 1.0.0，混用 M6 导致 `ChatClientBuilderConfigurer` Bean 找不到、启动失败。
+- 本仓库 pom：`spring-ai-redis-store-spring-boot-starter`（M6 才有）→ `spring-ai-redis-store`；新增 `spring-ai-advisors-vector-store`。
+
+**修改（3 个文件）**
+- `config/SpringAIConfig.java` — 手写 `@Bean @Lazy @ConditionalOnProperty(tj.ai.rag.enabled=true)` 的 `VectorStore`（RedisVectorStore.builder）；用 `DefaultJedisClientConfig` 只设 password，修复空 user 导致的 WRONGPASS。
+- `controller/EmbeddingController.java` — 补全 import（GetMapping/DeleteMapping/SearchRequest/EmbeddingResponse）+ 注入 `EmbeddingModel` 字段；条件注解改 `tj.ai.rag.enabled=true`（默认关闭，避免启动触发 embedding 调用）。
+- `service/impl/ChatServiceeImpl.java`（删除）→ `ChatServiceImpl.java`（新增，修正拼写）：
+  - 类名去掉多余的 e；删除无用 `ragEnabled`；构造器加 `@Autowired` 并去掉 `@RequiredArgsConstructor`（双构造器导致 autowire 失败）。
+  - `QuestionAnswerAdvisor` import 改为正式版新包 `...advisor.vectorstore`。
+  - RAG Advisor 改惰性获取（`getQaAdvisor()` + volatile + 双重检查），向量库连不上/API Key 无效时自动降级为普通聊天，不再拖垮启动。
+  - `requestId`/`userId` 从实例字段改为每次请求生成，修复并发串数据 + Map.of null NPE。
+
+**验证**：编译 BUILD SUCCESS；真实启动 `Started AIGCApplication in 20.517s`，三个报错（ChatClientBuilderConfigurer / WRONGPASS / InvalidApiKey）全部消失。
+
+**启用方式**：默认 RAG 关闭。需配置有效 DashScope API Key 后，加 `tj.ai.rag.enabled=true` 开启。
+
+---
+
+### 二、历史会话列表功能（新增）
+
+- `vo/ChatSessionVO.java`（新增）— 会话列表 VO（sessionId / title / updateTime）。
+- `controller/SessionController.java` — 新增 `GET /session/history`（历史会话列表）、`DELETE /session/history`（删除会话）、`PUT /session/history`（改标题）。
+- `service/ChatSessionService.java` — 新增 `update()`、`queryHistorySession()`、`deleteHistorySession()`、`updateTitle()` 接口。
+- `service/impl/ChatSessionServiceImpl.java` — 实现：按当前用户查会话（标题非空、按更新时间倒序、LIMIT 30）；首次聊天异步生成标题（取前 100 字）；按用户+会话id 安全删除/改标题。
+
+### 三、配置
+- `resources/application-local.yml` — 注释掉 nacos shared-redis 导入，改本地 Redis（host/port/password/client-type: jedis）。
+
+### 四、安全核查
+无真实密钥；`application-local.yml` 中 Redis 口令 `123456` 为教学环境弱口令示例（与 nacos/nacos 同类），非生产凭据。
+
+---

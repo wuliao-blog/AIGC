@@ -4,8 +4,13 @@ import cn.hutool.core.collection.CollStreamUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.embedding.EmbeddingResponse;
+import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -15,17 +20,18 @@ import java.util.List;
 
 /**
  * 向量存储接口。
- * 仅当 VectorStore Bean 存在时（如引入了 Redis Vector Store + Jedis）才注册，
- * 否则整个 Controller 不生效，不影响服务启动。
+ * 仅当 tj.ai.rag.enabled=true 时才注册（默认关闭）；
+ * 避免 RAG 依赖（向量库连接、Embedding API）影响主服务启动。
  */
 @Slf4j
 @RestController
 @RequestMapping("/embedding")
 @RequiredArgsConstructor
-@ConditionalOnBean(VectorStore.class)
+@ConditionalOnProperty(name = "tj.ai.rag.enabled", havingValue = "true")
 public class EmbeddingController {
 
     private final VectorStore vectorStore;
+    private final EmbeddingModel embeddingModel;
 
     @PostMapping
     public void saveVectorStore(@RequestParam("messages") List<String> messages) {

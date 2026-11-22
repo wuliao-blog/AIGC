@@ -10,15 +10,32 @@ import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
+import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.redis.RedisVectorStore;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
+import redis.clients.jedis.DefaultJedisClientConfig;
+import redis.clients.jedis.HostAndPort;
+import redis.clients.jedis.JedisPooled;
 
 @Configuration
 public class SpringAIConfig {
 
     @Value("${tj.ai.memory.max:100}")
     private Integer maxMessages;
+
+    @Value("${spring.data.redis.host:localhost}")
+    private String redisHost;
+
+    @Value("${spring.data.redis.port:6379}")
+    private int redisPort;
+
+    @Value("${spring.data.redis.password:}")
+    private String redisPassword;
 
     /**
      * 配置 ChatClient
@@ -65,5 +82,26 @@ public class SpringAIConfig {
     public Advisor messageChatMemoryAdvisor(ChatMemory chatMemory) {
         // 创建基于 chatMemory 的 Advisor 对象
         return MessageChatMemoryAdvisor.builder(chatMemory).build();
+    }
+
+    /**
+     * Redis 向量存储（RAG 用）。Spring AI 1.0.0 正式版无 starter，需手动装配。
+     * 通过 tj.ai.rag.enabled=false 可关闭，关闭后 ChatServiceImpl 自动跳过 RAG Advisor。
+     */
+    @Bean
+    @Lazy
+    @ConditionalOnProperty(name = "tj.ai.rag.enabled", havingValue = "true")
+    public VectorStore vectorStore(EmbeddingModel embeddingModel) {
+        // 用 DefaultJedisClientConfig 只设置 password，不传空 user，
+        // 否则 Redis 6+ 的 RESP3 HELLO 认证会因空用户名报 WRONGPASS
+        DefaultJedisClientConfig clientConfig = DefaultJedisClientConfig.builder()
+                .password(redisPassword)
+                .build();
+        JedisPooled jedis = new JedisPooled(new HostAndPort(redisHost, redisPort), clientConfig);
+        return RedisVectorStore.builder(jedis, embeddingModel)
+                .indexName("aigc-vector-index")
+                .prefix("aigc:vector:")
+                .initializeSchema(true)
+                .build();
     }
 }
