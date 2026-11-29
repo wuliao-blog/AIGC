@@ -1,5 +1,7 @@
 package com.tianji.aigc.config;
 
+import com.tianji.aigc.advisor.RecordOptimizationAdvisor;
+import com.tianji.aigc.memory.MyChatMemoryRepository;
 import com.tianji.aigc.memory.RedisChatMemoryRepository;
 import com.tianji.aigc.tools.CourseTools;
 import com.tianji.aigc.tools.OrderTools;
@@ -13,6 +15,7 @@ import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.redis.RedisVectorStore;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -37,6 +40,9 @@ public class SpringAIConfig {
     @Value("${spring.data.redis.password:}")
     private String redisPassword;
 
+    @Autowired
+    private ChatMemoryRepository myChatMemoryRepository;
+
     /**
      * 配置 ChatClient
      */
@@ -44,11 +50,12 @@ public class SpringAIConfig {
     public ChatClient chatClient(ChatClient.Builder chatClientBuilder,
                                  Advisor loggerAdvisor, // 日志记录器
                                  Advisor messageChatMemoryAdvisor,
+                                 Advisor recordOptimizationAdvisor, // 记录优化
                                  CourseTools courseTools, // 课程工具
                                  OrderTools orderTools // 预下单工具
     ) {
         return chatClientBuilder
-                .defaultAdvisors(loggerAdvisor, messageChatMemoryAdvisor) //添加 Advisor 功能增强
+                .defaultAdvisors(loggerAdvisor, messageChatMemoryAdvisor, recordOptimizationAdvisor) //添加 Advisor 功能增强
 //                .defaultTools(courseTools, orderTools) //添加默认工具
                 .build();
     }
@@ -62,7 +69,7 @@ public class SpringAIConfig {
     }
 
     @Bean
-    public ChatMemoryRepository redisChatMemoryRepository() {
+    public RedisChatMemoryRepository redisChatMemoryRepository() {
         return new RedisChatMemoryRepository();
     }
 
@@ -103,5 +110,13 @@ public class SpringAIConfig {
                 .prefix("aigc:vector:")
                 .initializeSchema(true)
                 .build();
+    }
+
+    /**
+     * 优化对话历史记录
+     */
+    @Bean
+    public Advisor recordOptimizationAdvisor(MyChatMemoryRepository myChatMemoryRepository) {
+        return new RecordOptimizationAdvisor(myChatMemoryRepository);
     }
 }

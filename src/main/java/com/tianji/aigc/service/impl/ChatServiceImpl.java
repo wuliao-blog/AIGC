@@ -75,8 +75,11 @@ public class ChatServiceImpl implements ChatService {
      */
     @Autowired
     public ChatServiceImpl(ChatClient chatClient, SystemPromptConfig systemPromptConfig,
-                           RedissonClient redissonClient, ChatMemory chatMemory,
-                           ObjectProvider<VectorStore> vectorStoreProvider, ChatSessionService chatSessionService) {
+                           RedissonClient redissonClient,
+
+                           ChatMemory chatMemory,
+                           ObjectProvider<VectorStore> vectorStoreProvider,
+                           ChatSessionService chatSessionService) {
         this.chatClient = chatClient;
         this.systemPromptConfig = systemPromptConfig;
         this.redissonClient = redissonClient;

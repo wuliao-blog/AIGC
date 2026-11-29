@@ -443,3 +443,49 @@
 无密钥、无本地绝对路径、无旧品牌字样。Nacos 提示词为业务文案，无敏感信息。
 
 ---
+
+## 2026-11-29（Bug 修复：历史记录泄露路由智能体内部输出）
+
+> 推送于 2026-11-29。参考语雀文档「（三）多智能体协同工作」4. bug解决，修复多智能体模式下历史对话记录显示异常。
+
+### 一、Bug 说明（原因）
+
+多智能体协同工作已实现：用户提问先经【路由智能体】判断意图（输出 BUY / RECOMMEND 等智能体名称），再转发给对应业务智能体处理。
+
+**问题**：查看历史对话记录时，**路由智能体输出的内容也被记录了下来并显示给用户**。这段内容（如 "BUY"、"RECOMMEND"）是内部路由转发的实现细节，用户根本不该看到——它既不是用户的问题，也不是真正的回答，属于脏数据，破坏历史记录的连贯性和准确性。
+
+**根因**：路由智能体调用 `process()`（非流式）时，Spring AI 的 `MessageChatMemoryAdvisor` 会把它的输入（用户问题）和输出（智能体名称）成套自动写入 Redis 会话记忆。随后业务智能体的回答也写入记忆。于是历史里多出一对「用户问题 + 智能体名称」的内部记录。
+
+### 二、解决办法：自定义 RecordOptimizationAdvisor 清理内部记录
+
+核心思路：监控大模型输出，若检测到内容是某个智能体名称，就把这一对内部记录从 Redis 中删掉。共 5 步（与语雀文档一致）：
+
+**第一步：新增 `advisor/RecordOptimizationAdvisor.java`**
+- 实现 `BaseAdvisor`，在 `after()` 回调里取大模型输出文本，用 `AgentTypeEnum.agentNameOf(text)` 判断是否为智能体名称（BUY/RECOMMEND 等）。
+- 若是，则从上下文取 `conversationId`，调用 `myChatMemoryRepository.optimization(conversationId)` 清理记录。
+- `getOrder()` 返回 `Advisor.DEFAULT_CHAT_MEMORY_PRECEDENCE_ORDER - 100`，**保证在 MessageChatMemoryAdvisor 之后执行 after 清理**（文档表述为"配置在 MessageChatMemoryAdvisor 之前"，指 Advisor 链顺序设置——务必保证大模型响应已写入 Redis 之后再由本 Advisor 清理，这是数据一致性的关键）。
+
+**第二步：新增 `advisor/package-info.java`**
+- 声明 `@NonNullApi` / `@NonNullFields`，消除 IDEA 对空值的警告。
+
+**第三步：新增 `memory/MyChatMemoryRepository.java`**
+- 定义 `optimization(String conversationId)` 接口，注释说明：删除最后 2 条消息（路由智能体存入的），保证历史消息完整性。
+
+**第四步：`RedisChatMemoryRepository` 实现该接口**
+- 类声明加 `implements ChatMemoryRepository, MyChatMemoryRepository`。
+- `optimization()` 实现：`stringRedisTemplate.boundListOps(redisKey).rightPop(2)` —— 从 Redis 列表右侧弹出 2 条（用户问题 + 智能体名称这一对）。
+
+**第五步：`SpringAIConfig` 装配使其生效**
+- `redisChatMemoryRepository()` 返回类型由 `ChatMemoryRepository` 改为 `RedisChatMemoryRepository`（暴露 optimization 能力）。
+- 新增 `@Bean recordOptimizationAdvisor(MyChatMemoryRepository)`。
+- `chatClient.defaultAdvisors(loggerAdvisor, messageChatMemoryAdvisor, recordOptimizationAdvisor)` —— 注册新 Advisor。
+
+### 三、其他
+- `ChatServiceImpl`：构造器参数格式化（无功能变化），一并同步保持一致。
+- 本次 39 个"SHA 变化"文件中，36 个经 `diff --strip-trailing-cr` 确认仅 CRLF/LF 行尾符差异，内容一致，未推送。
+- course/trade 两组 Feign 客户端（远端独有）完整保留。
+
+### 四、安全核查
+无密钥、无本地绝对路径、无旧品牌字样。
+
+---
