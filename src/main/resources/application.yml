@@ -39,6 +39,17 @@ tj:
           data-id: system-chat-message.txt
           group: DEFAULT_GROUP
           timeout-ms: 20000
+        route-agent:
+          data-id: route-agent-system-message.txt
+        recommend-agent:
+          data-id: recommend-agent-system-message.txt
+        buy-agent:
+          data-id: buy-agent-system-message.txt
+        consult-agent:
+          data-id: consult-agent-system-message.txt
+        knowledge-agent:
+          data-id: knowledge-agent-system-message.txt
+        chat-type: ENHANCE # ROUTE / ENHANCE / APP
     memory:
       max: 100 #存储最大的聊天记录数
       type: redis

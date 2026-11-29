@@ -391,3 +391,55 @@
 无真实密钥；`application-local.yml` 中 Redis 口令 `123456` 为教学环境弱口令示例（与 nacos/nacos 同类），非生产凭据。
 
 ---
+
+## 2026-11-29（多智能体路由架构）
+
+> 推送于 2026-11-29。本地 commit `c44a801 问题修复`，引入多智能体（Agent）体系，ChatService 从单一实现升级为「策略可切换」架构。
+
+---
+
+### 一、架构总览：三种聊天模式可切换
+
+通过 `tj.ai.chat-type` 配置在三种实现间切换（`application.yml` 新增 `chat-type: ENHANCE`）：
+- `ENHANCE` — 原增强聊天（`ChatServiceImpl`，加了 `@ConditionalOnProperty(havingValue="ENHANCE")`）
+- `ROUTE` — 多智能体路由（`AgentServiceImpl`）
+- `APP` — 预留
+
+两种 ChatService 实现均用 `@ConditionalOnProperty` 互斥，避免 Bean 冲突。
+
+### 二、多智能体体系（新增 7 个 Agent 类）
+
+**核心抽象**
+- `agent/Agent.java` — 智能体接口：processStream / process / getAgentType / stop 四大能力；模板方法钩子 systemMessage() / tools() / advisors() / toolContext() / systemMessageParams() 提供默认空实现。
+- `agent/AbstractAgent.java` — 抽象基类，模板方法模式封装通用流程：更新会话时间 → 构造 ChatClient 请求 → SSE 流式输出 → 停止标记（`ConcurrentHashMap GENERATE_STATUS`，注释标明分布式场景可换 Redis）→ 中断补写历史 → 工具结果 PARAM 事件回填。子类只需覆写钩子。
+- `enums/AgentTypeEnum.java` — 5 种智能体类型：ROUTE（路由）/ RECOMMEND（推荐）/ CONSULT（咨询）/ BUY（购买）/ KNOWLEDGE（知识讲解），支持按名称反查。
+
+**路由调度**
+- `service/impl/AgentServiceImpl.java` — `@ConditionalOnProperty(chat-type=ROUTE)`。先用 ROUTE 智能体判断意图（非流式 `process()`），解析出 AgentType，再从 Spring 容器（`SpringUtil.getBeansOfType(Agent.class)`）找到对应 Agent 执行 `processStream()`；找不到则直接返回路由结果。
+
+**业务智能体**
+- `RouteAgent` — 路由分发，加载 route-agent 系统提示词
+- `ConsultAgent` — 课程咨询：**RAG 增强**（QuestionAnswerAdvisor threshold=0.6/topK=6）+ CourseTools 工具 + 透传 userId/requestId
+- `BuyAgent` — 课程购买：OrderTools 预下单工具
+- `RecommendAgent` — 课程推荐
+- `KnowledgeAgent` — 知识讲解
+
+### 三、Nacos 系统提示词（新增 5 个 txt）
+- `nacos/{route,recommend,buy,consult,knowledge}-agent-system-message.txt`
+- `application.yml` 新增 extension-configs 引用这些 data-id；`SystemPromptConfig` 提供 `getXxxAgentSystemMessage()` 读取。
+
+### 四、配置与代码迁移
+- `config/AIProperties.java`、`config/SystemPromptConfig.java` 从 `com.tianji.config` **迁入 `com.tianji.aigc.config`**（旧路径 2 文件已删除，保持包结构统一）。
+- `SpringAIConfig` — 注释掉 `.defaultTools(courseTools, orderTools)`，工具改由各 Agent 的 `tools()` 钩子按场景提供。
+- `ChatServiceImpl` — import 改	aigc 包版 SystemPromptConfig；加 ENHANCE 条件注解。
+- 新增 5 个 `src/test/java/agent/*Test.java` 各智能体单测。
+
+### 五、说明
+- 本次 16 个"SHA 变化"文件中，13 个经 `diff --strip-trailing-cr` 确认仅 CRLF/LF 行尾符差异，内容一致，未推送（避免无意义 diff）。
+- 仅行尾符的包括：ToolResultHolder / Constant / SessionController / MessageUtil / MyAssistantMessage / ChatSessionService / ChatSessionServiceImpl / CourseTools / OrderTools / CourseInfo / PrePlaceOrder / ChatSessionVO / application-local.yml。
+- course/trade 两组 Feign 客户端（远端独有）完整保留。
+
+### 六、安全核查
+无密钥、无本地绝对路径、无旧品牌字样。Nacos 提示词为业务文案，无敏感信息。
+
+---
