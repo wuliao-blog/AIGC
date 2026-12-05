@@ -596,3 +596,37 @@ api-key 仍走环境变量 `${OPENCODE_API_KEY}`；SSE 地址为 localhost，无
 本地 12 个文件 SHA 变化，经 `diff --strip-trailing-cr` 确认仅上述 3 个有实质改动，其余 9 个只是 CRLF/LF 行尾符差异，未推送。
 
 ---
+
+## 2026-12-05（新增 MCP Server 项目）
+
+> 推送于 2026-12-05。将独立 MCP Server 项目并入 `java/com/tianji/mcp-service/`，与 `mcp-client/` 同级——两者配套：client 调用 server 暴露的工具。
+
+### 一、项目定位
+
+基于 **Spring AI 1.0.0** 的 MCP Server 示例，一个聚合 POM 下含 3 个子模块，分别演示 MCP 的三种传输模式：
+
+| 模块 | 传输模式 | 端口 | 暴露工具 |
+|---|---|---|---|
+| `itcast-mcp-server-service` | SSE（ASYNC） | 8101 | 天气查询（WeatherService） |
+| `itcast-mcp-server-sse` | SSE（ASYNC） | 8201 | 开班计划查询（ItcastService） |
+| `itcast-mcp-server-stdio` | stdio（SYNC） | 无（web-application-type: none） | 开班计划查询（ItcastService） |
+
+### 二、核心实现
+
+- **工具声明**：用 `@Tool(description=...)` + `@ToolParam` 标注方法，大模型据此理解工具用途。
+  - `WeatherService.getWeather(cityId)` — 调公开天气 API（t.weather.itboy.net），解析为 WeatherDTO（城市/温度/高低温/空气质量/PM2.5）。
+  - `ItcastService.queryClassPlanByCity(cityName)` / `queryClassPlanBySubject(subjectName)` — 按城市/学科查开班计划。
+- **工具注册**：各模块 `config/McpConfig.java` 用 `ToolCallbacks.from(bean)` 把 @Tool 方法转成 `List<ToolCallback>` Bean，Spring AI MCP Server 自动暴露给客户端。
+- **三种启动类**：MCPServerApplication / SSEMCPServerApplication / StdioMCPServerApplication，分别对应普通 Web、SSE、stdio 模式。
+- **stdio 特殊配置**：关闭 web 容器、关闭 banner（避免污染 stdio 协议输出）、关闭控制台日志。
+
+### 三、与 mcp-client 的配套关系
+- `mcp-client` 的 `application.yml` 里 `sse.connections.server1: http://localhost:8101` → 对应本项目的 **service 模块**。
+- `server2: http://localhost:8201` → 对应本项目的 **sse 模块**。
+- `mcp-servers.json` 里的 itcast-mcp-server（java -jar）→ 对应本项目的 **stdio 模块**。
+- 三者构成完整的 MCP 客户端-服务端联调示例。
+
+### 四、安全核查
+无密钥、无本地绝对路径进入仓库（敏感项仅在本地 .idea，未推送）；天气/开班计划 API 为公开测试接口。
+
+---
