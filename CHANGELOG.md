@@ -492,13 +492,13 @@
 
 ## 2026-12-05（新增 MCP Client 项目）
 
-> 推送于 2026-12-05。将独立的 Spring AI MCP Client 示例项目作为 `java/com/tianji/mcp-client/` 子目录并入 AIGC 仓库，与 tj-aigc 主线并列。
+> 推送于 2026-12-05。将独立的 Spring AI MCP Client 示例项目作为 `src/main/java/com/tianji/mcp-client/` 子目录并入 AIGC 仓库，与 tj-aigc 主线并列。
 
 ### 一、项目定位
 
 一个基于 **Spring AI 1.0.0** 的 MCP 客户端示例：大模型走 OpenCode 兼容 OpenAI 接口（glm-5.3 模型），通过 stdio 挂载多个 MCP Server，实现「大模型调用外部工具」。SSE 流式返回回答。
 
-### 二、目录结构（`java/com/tianji/mcp-client/`）
+### 二、目录结构（`src/main/java/com/tianji/mcp-client/`）
 
 - `pom.xml` — 聚合父 POM（Spring Boot 3.3.5 + Spring AI BOM 1.0.0），管理子模块 `my-spring-ai-mcp-client`
 - `my-spring-ai-mcp-client/pom.xml` — 子模块：spring-boot-starter-web + spring-ai-starter-model-openai + spring-ai-starter-mcp-client-webflux
@@ -541,7 +541,7 @@
 
 ### 改动内容（仅 1 个文件）
 
-- `java/com/tianji/mcp-client/my-spring-ai-mcp-client/src/main/resources/application.yml` — `spring.ai.mcp.client` 新增：
+- `src/main/java/com/tianji/mcp-client/my-spring-ai-mcp-client/src/main/resources/application.yml` — `spring.ai.mcp.client` 新增：
   - `type: ASYNC` — MCP 客户端类型改为异步（支持 SYNC / ASYNC）
   - `sse.connections.server1.url: http://localhost:8101` — 增加一个 SSE 模式的 MCP Server 连接，指向本地 8101 端口
 
@@ -561,9 +561,9 @@ api-key 仍走环境变量 `${OPENCODE_API_KEY}`；SSE 地址为 localhost，无
 
 ## 2026-12-05（仓库内移动 MCP Client 目录）
 
-> 操作于 2026-12-05。将 `mcp-client/` 整体移动到 `java/com/tianji/mcp-client/`，属于仓库结构整理，代码内容不变。
+> 操作于 2026-12-05。将 `mcp-client/` 整体移动到 `src/main/java/com/tianji/mcp-client/`，属于仓库结构整理，代码内容不变。
 
-- 移动范围：11 个文件，原路径 `mcp-client/**` → 新路径 `java/com/tianji/mcp-client/**`。
+- 移动范围：11 个文件，原路径 `mcp-client/**` → 新路径 `src/main/java/com/tianji/mcp-client/**`。
 - 实现方式：Git Data API 复用原 blob SHA（内容零改动），仅调整 tree 中的路径条目，一次 commit 原子完成。
 - CHANGELOG 中历史条目里的路径引用已同步更新为新路径，避免记录与仓库结构不符。
 - 根目录原有 tj-aigc 主线（pom.xml / src / .gitignore / README.md / CHANGELOG.md）不受影响。
@@ -572,7 +572,7 @@ api-key 仍走环境变量 `${OPENCODE_API_KEY}`；SSE 地址为 localhost，无
 
 ## 2026-12-05（MCP Client 接入高德 MCP + 第二个 SSE Server）
 
-> 推送于 2026-12-05。本地两个 commit（`7dfa71f 使用高德服务`、`5dcc7c0 其他MVC`）的变化，推送到新路径 `java/com/tianji/mcp-client/`。
+> 推送于 2026-12-05。本地两个 commit（`7dfa71f 使用高德服务`、`5dcc7c0 其他MVC`）的变化，推送到新路径 `src/main/java/com/tianji/mcp-client/`。
 
 ### 改动内容（3 个文件）
 
@@ -599,7 +599,7 @@ api-key 仍走环境变量 `${OPENCODE_API_KEY}`；SSE 地址为 localhost，无
 
 ## 2026-12-05（新增 MCP Server 项目）
 
-> 推送于 2026-12-05。将独立 MCP Server 项目并入 `java/com/tianji/mcp-service/`，与 `mcp-client/` 同级——两者配套：client 调用 server 暴露的工具。
+> 推送于 2026-12-05。将独立 MCP Server 项目并入 `src/main/java/com/tianji/mcp-service/`，与 `mcp-client/` 同级——两者配套：client 调用 server 暴露的工具。
 
 ### 一、项目定位
 
@@ -628,5 +628,18 @@ api-key 仍走环境变量 `${OPENCODE_API_KEY}`；SSE 地址为 localhost，无
 
 ### 四、安全核查
 无密钥、无本地绝对路径进入仓库（敏感项仅在本地 .idea，未推送）；天气/开班计划 API 为公开测试接口。
+
+---
+
+
+## 2026-12-05（MCP 双项目移入 src/main/java/com/tianji）
+
+> 操作于 2026-12-05。按用户要求，将 `mcp-client` 和 `mcp-service` 从 `java/com/tianji/` 剪切到 `src/main/java/com/tianji/`，与 tj-aigc 主线的 `aigc/`、`api/` 包并列。
+
+- 移动范围：mcp-client 12 个文件 + mcp-service 19 个文件 = **31 个文件**。
+- 新路径：`src/main/java/com/tianji/mcp-client/**`、`src/main/java/com/tianji/mcp-service/**`。
+- 实现方式：Git Data API 复用原 blob SHA（代码内容零改动），旧路径设 null 删除、新路径新增，一次 commit 原子完成。
+- CHANGELOG 中历史条目的 7 处路径引用已同步更新为新路径。
+- 仓库根目录 tj-aigc 主线（pom.xml / src / .gitignore / README.md / CHANGELOG.md）不受影响。
 
 ---
