@@ -1,0 +1,24 @@
+server:
+  port: 8100  #端口
+  tomcat:
+    uri-encoding: UTF-8   #服务编码
+spring:
+  application:
+    name: my-spring-ai-mcp-client
+  ai:
+    openai:
+      base-url: https://opencode.ai/inference/go/openai
+      api-key: ${OPENCODE_API_KEY}
+      chat:
+        options:
+          model: glm-5.3
+    mcp:
+      client:
+        enabled: true # 启用mcp客户端
+        name: ${spring.application.name} # 客户端名称
+        version: 1.0.0 # 版本号
+        request-timeout: 30s # 请求超时时间
+        toolcallback:
+          enabled: true # 开启工具回调功能
+        stdio:
+          servers-configuration: classpath:mcp-servers.json # mcp服务器配置文件

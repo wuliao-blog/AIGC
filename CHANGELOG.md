@@ -489,3 +489,48 @@
 无密钥、无本地绝对路径、无旧品牌字样。
 
 ---
+
+## 2026-12-05（新增 MCP Client 项目）
+
+> 推送于 2026-12-05。将独立的 Spring AI MCP Client 示例项目作为 `mcp-client/` 子目录并入 AIGC 仓库，与 tj-aigc 主线并列。
+
+### 一、项目定位
+
+一个基于 **Spring AI 1.0.0** 的 MCP 客户端示例：大模型走 OpenCode 兼容 OpenAI 接口（glm-5.3 模型），通过 stdio 挂载多个 MCP Server，实现「大模型调用外部工具」。SSE 流式返回回答。
+
+### 二、目录结构（`mcp-client/`）
+
+- `pom.xml` — 聚合父 POM（Spring Boot 3.3.5 + Spring AI BOM 1.0.0），管理子模块 `my-spring-ai-mcp-client`
+- `my-spring-ai-mcp-client/pom.xml` — 子模块：spring-boot-starter-web + spring-ai-starter-model-openai + spring-ai-starter-mcp-client-webflux
+- `MCPClientApplication.java` — 启动类，打印访问地址
+- `config/SpringAIConfig.java` — 核心装配：
+  - `ChatClient` 注入 `ToolCallbackProvider`，`defaultToolCallbacks(provider.getToolCallbacks())` 让大模型自动获得 MCP 工具
+  - 两个 `Customizer`（RestClient/WebClient）给 OpenCode 请求加 session/UA 头
+- `controller/ChatController.java` — `POST /chat/stream`，SSE 流式
+- `service/ChatService(Impl).java` — 调 ChatClient 流式输出，流尾追加 `[END]` 标记
+- `dto/ChatDTO.java` — 请求体
+- `application.yml` — OpenCode 接口配置（api-key 走环境变量 `${OPENCODE_API_KEY}`）+ MCP client 配置（toolcallback 开启、stdio servers-configuration 指向 mcp-servers.json）
+- `mcp-servers.json` — 3 个 MCP Server：playwright（浏览器控制）、amap-maps（高德地图）、redis（Redis 操作）
+- `.gitignore` — 忽略 target/.idea/.vscode
+
+### 三、MCP 工作原理
+1. 启动时 `spring-ai-starter-mcp-client-webflux` 读取 `mcp-servers.json`，用 npx 拉起各 MCP Server 进程（stdio 通信）。
+2. Spring AI 把各 Server 暴露的 tool 聚合成 `ToolCallbackProvider` Bean。
+3. `ChatClient.defaultToolCallbacks()` 把这些 tool 注册给大模型；用户提问时模型可自主选择调用（如"打开浏览器搜索 XX"、"查 IP 归属地"、"操作 Redis"）。
+4. 流式回答经 SSE 推给前端。
+
+### 四、安全处理（推送前本地已改）
+- **Redis MCP 连接串**：原硬编码内网地址+口令 → 改为占位符 `${REDIS_URL}`，避免内网地址和弱口令进公开仓库。
+- **高德 API Key**：原为 `xxxxxx` 占位符，保持。
+- **OpenCode API Key**：走环境变量 `${OPENCODE_API_KEY}`，保持。
+- **旧品牌清理**：`SpringAIConfig` 里 HTTP header 值 `heima-mcp-client` → `spring-ai-mcp-client`。
+
+> ⚠️ 运行注意：`mcp-servers.json` 是 stdio 配置，其中 `${REDIS_URL}` 不会被 Spring 占位符机制自动替换（该 JSON 由 MCP client 直接读取）。实际使用时需将环境变量渲染进该文件，或改回具体连接串（注意别提交真实凭据）。
+
+### 五、与 AIGC 仓库的关系
+作为并列子目录并入，不改动原有 tj-aigc 主线代码；course/trade Feign 客户端完整保留。
+
+### 六、安全核查
+无真实密钥、无本地绝对路径进仓库、无旧品牌字样（详见第四节处理）。
+
+---
