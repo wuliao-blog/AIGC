@@ -569,3 +569,30 @@ api-key 仍走环境变量 `${OPENCODE_API_KEY}`；SSE 地址为 localhost，无
 - 根目录原有 tj-aigc 主线（pom.xml / src / .gitignore / README.md / CHANGELOG.md）不受影响。
 
 ---
+
+## 2026-12-05（MCP Client 接入高德 MCP + 第二个 SSE Server）
+
+> 推送于 2026-12-05。本地两个 commit（`7dfa71f 使用高德服务`、`5dcc7c0 其他MVC`）的变化，推送到新路径 `java/com/tianji/mcp-client/`。
+
+### 改动内容（3 个文件）
+
+**新增 `config/McpConfig.java`**
+- 通过 `HttpClientSseClientTransport.builder("https://mcp.amap.com").sseEndpoint("/sse?key=xxxxxxx")` 接入**高德地图官方 MCP 服务**（SSE 模式）。
+- 返回 `List<NamedClientMcpTransport>`（命名 "amap"），由 Spring AI 聚合为工具供大模型调用。高德 key 为占位符 `xxxxxxx`。
+
+**`application.yml`**
+- `sse.connections` 新增 `server2: http://localhost:8201`（在原有 server1:8101 基础上，新增第二个本地 SSE MCP Server）。
+
+**`mcp-servers.json`**
+- stdio 配置新增 `itcast-mcp-server`：用 java -jar 启动本地 MCP Server（jar 路径和 java 命令均改为占位符，见下）。
+
+### 安全处理（推送前本地已改）
+- `mcp-servers.json` 新增项原本含**本地绝对路径**（JDK 安装路径 + 本地 jar 路径）→ 改为占位符 `${JAVA_CMD}` / `${ITCAST_MCP_SERVER_JAR}`，避免本地路径进公开仓库。
+- 高德 key 为占位符 `xxxxxxx`；Redis URL 仍是 `${REDIS_URL}`；OpenCode key 走环境变量。
+
+> ⚠️ 运行注意：`mcp-servers.json` 是 stdio 配置，`${REDIS_URL}` / `${JAVA_CMD}` / `${ITCAST_MCP_SERVER_JAR}` 不会被 Spring 占位符机制自动替换，实际使用需先渲染环境变量到该文件。
+
+### 甄别说明
+本地 12 个文件 SHA 变化，经 `diff --strip-trailing-cr` 确认仅上述 3 个有实质改动，其余 9 个只是 CRLF/LF 行尾符差异，未推送。
+
+---

@@ -24,6 +24,14 @@
         "@modelcontextprotocol/server-redis",
         "${REDIS_URL}"
       ]
+    },
+    "itcast-mcp-server": {
+      "command": "${JAVA_CMD}",
+      "args": [
+        "-Dfile.encoding=utf-8",
+        "-jar",
+        "${ITCAST_MCP_SERVER_JAR}"
+      ]
     }
   }
 

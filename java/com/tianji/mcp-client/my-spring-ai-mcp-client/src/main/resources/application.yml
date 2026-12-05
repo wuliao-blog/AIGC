@@ -27,3 +27,5 @@ spring:
             connections:
               server1:
                 url: http://localhost:8101 # 指定MCP Server服务器地址
+              server2:
+                url: http://localhost:8201 # 指定MCP Server服务器地址
