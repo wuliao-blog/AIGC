@@ -22,3 +22,8 @@ spring:
           enabled: true # 开启工具回调功能
         stdio:
           servers-configuration: classpath:mcp-servers.json # mcp服务器配置文件
+        type: ASYNC # 服务类型，指定为异步，支持 SYNC 和 ASYNC
+        sse:
+            connections:
+              server1:
+                url: http://localhost:8101 # 指定MCP Server服务器地址

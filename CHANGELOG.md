@@ -534,3 +534,26 @@
 无真实密钥、无本地绝对路径进仓库、无旧品牌字样（详见第四节处理）。
 
 ---
+
+## 2026-12-05（MCP Client 支持本地 SSE MCP Server）
+
+> 推送于 2026-12-05。本地 commit `e16ca8b 使用本地服务`，MCP Client 从纯 stdio 模式扩展为 stdio + SSE 混合模式。
+
+### 改动内容（仅 1 个文件）
+
+- `mcp-client/my-spring-ai-mcp-client/src/main/resources/application.yml` — `spring.ai.mcp.client` 新增：
+  - `type: ASYNC` — MCP 客户端类型改为异步（支持 SYNC / ASYNC）
+  - `sse.connections.server1.url: http://localhost:8101` — 增加一个 SSE 模式的 MCP Server 连接，指向本地 8101 端口
+
+### 说明
+- 原先只配了 `stdio.servers-configuration: classpath:mcp-servers.json`（通过 npx 拉起 playwright / amap-maps / redis 三个本地进程）。
+- 现在同时支持连接**独立的 MCP Server 服务**（SSE 协议，localhost:8101），两类工具源会被 Spring AI 一起聚合成 ToolCallbackProvider 供大模型调用。
+- 这就是 commit 名「使用本地服务」的含义：从纯本地进程调用，扩展到可连已运行的 MCP Server 服务。
+
+### 甄别说明
+本地 11 个文件的 SHA 都变了，但经 `diff --strip-trailing-cr` 确认仅 `application.yml` 有实质改动，其余 10 个只是 CRLF/LF 行尾符差异，未推送。
+
+### 安全核查
+api-key 仍走环境变量 `${OPENCODE_API_KEY}`；SSE 地址为 localhost，无敏感信息。
+
+---
