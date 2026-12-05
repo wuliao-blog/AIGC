@@ -492,13 +492,13 @@
 
 ## 2026-12-05（新增 MCP Client 项目）
 
-> 推送于 2026-12-05。将独立的 Spring AI MCP Client 示例项目作为 `mcp-client/` 子目录并入 AIGC 仓库，与 tj-aigc 主线并列。
+> 推送于 2026-12-05。将独立的 Spring AI MCP Client 示例项目作为 `java/com/tianji/mcp-client/` 子目录并入 AIGC 仓库，与 tj-aigc 主线并列。
 
 ### 一、项目定位
 
 一个基于 **Spring AI 1.0.0** 的 MCP 客户端示例：大模型走 OpenCode 兼容 OpenAI 接口（glm-5.3 模型），通过 stdio 挂载多个 MCP Server，实现「大模型调用外部工具」。SSE 流式返回回答。
 
-### 二、目录结构（`mcp-client/`）
+### 二、目录结构（`java/com/tianji/mcp-client/`）
 
 - `pom.xml` — 聚合父 POM（Spring Boot 3.3.5 + Spring AI BOM 1.0.0），管理子模块 `my-spring-ai-mcp-client`
 - `my-spring-ai-mcp-client/pom.xml` — 子模块：spring-boot-starter-web + spring-ai-starter-model-openai + spring-ai-starter-mcp-client-webflux
@@ -541,7 +541,7 @@
 
 ### 改动内容（仅 1 个文件）
 
-- `mcp-client/my-spring-ai-mcp-client/src/main/resources/application.yml` — `spring.ai.mcp.client` 新增：
+- `java/com/tianji/mcp-client/my-spring-ai-mcp-client/src/main/resources/application.yml` — `spring.ai.mcp.client` 新增：
   - `type: ASYNC` — MCP 客户端类型改为异步（支持 SYNC / ASYNC）
   - `sse.connections.server1.url: http://localhost:8101` — 增加一个 SSE 模式的 MCP Server 连接，指向本地 8101 端口
 
@@ -555,5 +555,17 @@
 
 ### 安全核查
 api-key 仍走环境变量 `${OPENCODE_API_KEY}`；SSE 地址为 localhost，无敏感信息。
+
+---
+
+
+## 2026-12-05（仓库内移动 MCP Client 目录）
+
+> 操作于 2026-12-05。将 `mcp-client/` 整体移动到 `java/com/tianji/mcp-client/`，属于仓库结构整理，代码内容不变。
+
+- 移动范围：11 个文件，原路径 `mcp-client/**` → 新路径 `java/com/tianji/mcp-client/**`。
+- 实现方式：Git Data API 复用原 blob SHA（内容零改动），仅调整 tree 中的路径条目，一次 commit 原子完成。
+- CHANGELOG 中历史条目里的路径引用已同步更新为新路径，避免记录与仓库结构不符。
+- 根目录原有 tj-aigc 主线（pom.xml / src / .gitignore / README.md / CHANGELOG.md）不受影响。
 
 ---
